@@ -86,3 +86,15 @@ def test_rule_guess_hidden_when_catalog_matches(backend):
     cv2.putText(img, "IRLB8721", (220, 230), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (110, 110, 110), 2, cv2.LINE_AA)
     res = identify(img, backend, Catalog.load())
     assert all(c.source == "catalogo" for c in res.candidates if c.pn.startswith("IRLB"))
+
+
+def test_easyocr_real_photos():
+    """Com EasyOCR: LM317 pirata sem o prefixo 'LM' bem marcado e o IRF3205."""
+    pytest.importorskip("easyocr")
+    from pathlib import Path
+    from componentselector.ocr import EasyOcrBackend
+    be = EasyOcrBackend()
+    fx = Path(__file__).parent / "fixtures"
+    for name, pn in (("lm317_sem_prefixo_real.jpg", "LM317"), ("irf3205_real.jpg", "IRF3205")):
+        res = identify(cv2.imread(str(fx / name)), be, Catalog.load())
+        assert res.best.pn == pn, (name, res.texts)

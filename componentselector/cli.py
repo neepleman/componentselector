@@ -356,7 +356,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="cmd", required=True)
 
     def ocr_opts(sp):
-        sp.add_argument("--ocr", choices=["tesseract", "easyocr"], default="tesseract")
+        sp.add_argument("--ocr", choices=["auto", "tesseract", "easyocr"], default="auto",
+                        help="auto = EasyOCR se instalado, senão Tesseract")
         sp.add_argument("--recorte", type=float, default=1.0,
                         help="usa só o centro da imagem (ex. 0.6 = 60%%); ignora o fundo")
         sp.add_argument("--rotacoes", default="0,180,90,270",

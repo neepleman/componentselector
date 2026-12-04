@@ -39,7 +39,8 @@ except ImportError:  # pragma: no cover - alternativa sem dependência
 USER_CATALOG_NAME = "catalogo_usuario.json"
 
 # Caracteres que o OCR costuma confundir: ambos os lados viram o mesmo símbolo.
-_CONFUSIONS = str.maketrans({"O": "0", "Q": "0", "I": "1", "S": "5", "B": "8", "Z": "2", "G": "6"})
+_CONFUSIONS = str.maketrans({"O": "0", "Q": "0", "D": "0", "I": "1", "T": "1", "S": "5", "B": "8",
+                             "Z": "2", "G": "6"})
 _NON_ALNUM = re.compile(r"[^A-Z0-9]")
 
 MIN_SCORE = 70.0     # abaixo disso o candidato não é mostrado
@@ -193,6 +194,10 @@ class Catalog:
                 if len(ct) > len(ckey) >= 4:
                     p = _partial(ckey, ct)
                     s = max(s, p * (0.85 + 0.1 * len(ckey) / len(ct)))
+                # trecho menor: prefixo da marca ausente/apagado (ex.: "317T" de LM317T)
+                elif len(ckey) > len(ct) >= 4 and sum(ch.isdigit() for ch in ct) >= 3:
+                    p = _partial(ct, ckey)
+                    s = max(s, p * (0.80 + 0.1 * len(ct) / len(ckey)))
             if s >= MIN_SCORE and s > best.get(part.pn, (0, None))[0]:
                 best[part.pn] = (s, part)
         return list(best.values())

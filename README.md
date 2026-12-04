@@ -54,7 +54,9 @@ Ative o ambiente (Windows: `.venv\Scripts\activate`; Linux/macOS: `source .venv/
 pip install -e .
 ```
 
-Opcional, para um OCR mais forte em marcação gravada a laser (instala o PyTorch, ~1 GB, e roda offline):
+**Recomendado:** o EasyOCR lê marcação gravada a laser muito melhor que o Tesseract. Ele instala o
+PyTorch (algumas centenas de MB) e, na primeira execução, baixa uns 100 MB de modelos. Depois disso roda
+offline. Quando está instalado, o programa passa a usá-lo automaticamente:
 
 ```bash
 pip install -e ".[easyocr]"
@@ -117,7 +119,8 @@ componentselector testar-ocr foto1.jpg foto2.jpg
   janela mostra a área usada.
 - `--rotacoes 0,180`: se você sempre coloca a peça "deitada" do mesmo jeito, testa menos rotações e fica
   mais rápido.
-- `--ocr easyocr`: usa o EasyOCR em vez do Tesseract.
+- `--ocr tesseract` / `--ocr easyocr`: força um motor de OCR (o padrão `auto` usa o EasyOCR se estiver
+  instalado).
 - `--largura 1920 --altura 1080`: pede uma resolução maior ao microscópio.
 - `--dados PASTA` (ou a variável `COMPONENTSELECTOR_DADOS`): onde ficam o inventário, as fotos e o catálogo
   do usuário. O padrão é `~/componentselector_dados`.
@@ -127,6 +130,8 @@ componentselector testar-ocr foto1.jpg foto2.jpg
 - **Luz oblíqua** (lanterna ou anel de LED inclinado) realça a marcação gravada a laser. Luz de cima
   costuma "apagar" o texto.
 - Enquadre só a face com a marcação, com o texto o maior possível na tela.
+- Peças "genéricas" às vezes trazem o prefixo da marca apagado ou ausente (ex. só `317T` em vez de
+  `LM317T`). O programa reconhece mesmo assim, com confiança um pouco menor.
 - Peças **SMD** (SOT-23 etc.) costumam ter só um código curto (ex. `A1`), não o part number. Nesse caso,
   digite o part number à mão; ele entra no catálogo do usuário.
 - Se uma peça é lida errado com frequência, cadastre a leitura errada como *alias* em

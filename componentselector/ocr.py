@@ -17,7 +17,8 @@ import cv2
 import numpy as np
 
 ALLOWED_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-"
-TARGET_SIZE = 1400        # maior lado após ampliar: texto pequeno lê melhor ampliado
+TARGET_SIZE = 1400        # maior lado para o pré-processamento
+TEXT_HEIGHT = 40          # altura de letra (px) em que o Tesseract lê melhor
 
 ROTATIONS = {
     0: None,
@@ -35,7 +36,7 @@ class OcrUnavailable(RuntimeError):
 class TesseractBackend:
     name = "tesseract"
 
-    def __init__(self, psm: int = 11):
+    def __init__(self):
         try:
             import pytesseract
         except ImportError as e:
@@ -50,11 +51,11 @@ class TesseractBackend:
                 "  macOS:   brew install tesseract")
         pytesseract.pytesseract.tesseract_cmd = cmd
         self._tess = pytesseract
-        # psm 11 = texto esparso: tolera fundo, logos e linhas soltas
-        self._config = f"--oem 1 --psm {psm} -c tessedit_char_whitelist={ALLOWED_CHARS}"
+        self._config = "--oem 1 --psm {} -c tessedit_char_whitelist=" + ALLOWED_CHARS
 
-    def read(self, img: np.ndarray) -> str:
-        return self._tess.image_to_string(img, config=self._config)
+    def read(self, img: np.ndarray, sparse: bool = False) -> str:
+        # psm 6 = bloco de texto (melhor em imagem limpa); psm 11 = texto esparso (tolera fundo)
+        return self._tess.image_to_string(img, config=self._config.format(11 if sparse else 6))
 
 
 class EasyOcrBackend:
@@ -65,14 +66,24 @@ class EasyOcrBackend:
             import easyocr
         except ImportError as e:
             raise OcrUnavailable("EasyOCR não instalado: pip install easyocr") from e
+        import warnings
+        warnings.filterwarnings("ignore", module="torch")
+        print("Carregando EasyOCR (a primeira vez baixa ~100 MB de modelos; depois funciona offline)...")
         self._reader = easyocr.Reader(["en"], gpu=gpu, verbose=False)
 
-    def read(self, img: np.ndarray) -> str:
+    def read(self, img: np.ndarray, sparse: bool = False) -> str:
         lines = self._reader.readtext(img, detail=0, allowlist=ALLOWED_CHARS, paragraph=False)
         return "\n".join(lines)
 
 
-def make_backend(name: str = "tesseract"):
+def make_backend(name: str = "auto"):
+    if name == "auto":
+        # EasyOCR lê bem melhor marcação gravada; usa se estiver instalado
+        try:
+            import easyocr  # noqa: F401
+            return EasyOcrBackend()
+        except ImportError:
+            return TesseractBackend()
     if name == "tesseract":
         return TesseractBackend()
     if name == "easyocr":
@@ -149,17 +160,46 @@ def variants(img: np.ndarray) -> list[tuple[str, np.ndarray]]:
         _, binary = cv2.threshold(hat, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
         out.append((name, _despeckle(255 - binary)))
     out.append(("contraste", clahe))      # o OCR binariza sozinho
+    # O Tesseract lê melhor letras com ~40 px de altura: ajusta a escala pelo tamanho medido.
+    heights = [_char_height(b) for _, b in out[:2]]
+    found = [h for h in heights if h]
+    if found:
+        f = min(2.0, max(0.2, TEXT_HEIGHT / max(found)))
+        if abs(f - 1) > 0.15:
+            interp = cv2.INTER_AREA if f < 1 else cv2.INTER_CUBIC
+            out = [(n, cv2.resize(v, None, fx=f, fy=f, interpolation=interp)) for n, v in out]
     return out
 
 
-def read_all(img: np.ndarray, backend, rotations=(0, 180, 90, 270)) -> Iterator[tuple[str, str]]:
-    """Gera (nome_da_variante, texto) para cada rotação × pré-processamento.
+def _char_height(binary: np.ndarray) -> float | None:
+    """Altura típica das letras (mediana dos componentes com formato de caractere)."""
+    ink = 255 - binary
+    n, _, stats, _ = cv2.connectedComponentsWithStats(ink, connectivity=8)
+    H = binary.shape[0]
+    hs = []
+    for i in range(1, n):
+        w, h = stats[i, cv2.CC_STAT_WIDTH], stats[i, cv2.CC_STAT_HEIGHT]
+        if 0.02 * H <= h <= 0.3 * H and 0.9 <= h / max(w, 1) <= 8:
+            hs.append(h)
+    if len(hs) < 3:
+        return None
+    return float(np.median(hs))
+
+
+# (variante, modo esparso?) na ordem em que são tentadas dentro de cada rotação
+PASSES = (("texto-escuro", False), ("texto-claro", False), ("contraste", True), ("texto-escuro", True))
+
+
+def read_all(img: np.ndarray, backend, rotations=(0, 180, 90, 270)) -> Iterator[tuple[int, str, str]]:
+    """Gera (rotação, nome_da_passada, texto) para cada rotação × pré-processamento.
 
     É um gerador para que quem chama possa parar cedo ao achar um casamento forte.
     """
-    base = variants(img)
+    base = dict(variants(img))
     for rot in rotations:
         code = ROTATIONS[rot]
-        for name, v in base:
+        for name, sparse in PASSES:
+            v = base[name]
             vr = v if code is None else cv2.rotate(v, code)
-            yield f"{name}@{rot}°", backend.read(vr)
+            label = f"{name}{'/esparso' if sparse else ''}@{rot}°"
+            yield rot, label, backend.read(vr, sparse=sparse)

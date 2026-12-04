@@ -10,7 +10,9 @@ import numpy as np
 from .catalog import Candidate, Catalog, similar
 from .ocr import read_all
 
-STOP_SCORE = 97.0     # casamento tão bom que não vale testar outras rotações
+STOP_SCORE = 97.0     # casamento tão bom que não vale testar mais nada
+GOOD_SCORE = 85.0     # ao fim de uma rotação com um candidato assim, não testa as outras
+WEAK_SCORE = 80.0     # havendo candidato bom, os abaixo disso são só ruído
 MAX_CANDIDATES = 6
 
 
@@ -38,7 +40,12 @@ def identify(img: np.ndarray, backend, catalog: Catalog, rotations=(0, 180, 90, 
     merged: dict[str, Candidate] = {}
     texts: list[tuple[str, str]] = []
     source_text: dict[str, str] = {}
-    for name, text in read_all(img, backend, rotations):
+    last_rot = None
+    for rot, name, text in read_all(img, backend, rotations):
+        if last_rot is not None and rot != last_rot and merged \
+                and max(c.score for c in merged.values()) >= GOOD_SCORE:
+            break
+        last_rot = rot
         texts.append((name, text))
         for cand in catalog.match_text(text):
             cur = merged.get(cand.pn)
@@ -60,4 +67,6 @@ def identify(img: np.ndarray, backend, catalog: Catalog, rotations=(0, 180, 90, 
     strong = [c.pn for c in ranked if c.source == "catalogo" and c.score >= 90]
     ranked = [c for c in ranked
               if not (c.source == "regra" and any(similar(c.pn, pn) >= 80 for pn in strong))]
+    if ranked and ranked[0].score >= GOOD_SCORE:
+        ranked = [c for c in ranked if c.score >= WEAK_SCORE]
     return IdentifyResult(ranked[:MAX_CANDIDATES], texts, time.perf_counter() - t0, source_text)

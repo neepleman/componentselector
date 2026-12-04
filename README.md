@@ -61,7 +61,39 @@ offline. Quando está instalado, o programa passa a usá-lo automaticamente:
 pip install -e ".[easyocr]"
 ```
 
-## Uso
+## Uso: a janela (recomendado)
+
+```bash
+componentselector
+```
+
+Abre a interface gráfica com a câmera ao vivo, os candidatos, o espaço de destino em letras grandes e o
+mapa dos 17 espaços. Escolha o número da câmera no canto superior direito (fica salvo).
+
+| Tecla | Ação |
+|---|---|
+| Espaço | captura e lê a peça |
+| Enter (ou duplo clique) | confirma o candidato selecionado |
+| 1 a 6 | seleciona outro candidato |
+| Esc | pula a peça |
+
+Se nenhum candidato estiver certo, digite o part number no campo e confirme. Uma peça desconhecida abre
+um formulário de cadastro, e ela passa a ser reconhecida nas próximas leituras.
+
+- **Escanear peças novas**: cada peça confirmada entra no inventário e a janela mostra `→ N`, o espaço
+  onde ela vai.
+- **Reler: pilha / espaço N**: passe de novo as peças de um lugar; para cada uma a janela diz se fica ou
+  para onde vai. Use **Terminar releitura** no fim.
+- **Reorganizar caixa**: mostra a proposta de nova divisão e, se aceita, a lista do que fazer (com os
+  botões "Reler agora" e "Já movi"). Ao fechar a janela depois de uma sessão, ela oferece isso sozinha.
+- **Buscar**: procura no inventário (ex. só MOSFETs logic level) e mostra o espaço de cada peça.
+- **Clique num espaço** do mapa para ver o que tem nele.
+- **Etiquetas**: abre a página de etiquetas para imprimir.
+
+## Uso no terminal
+
+Os mesmos recursos existem como comandos. O modo de câmera no terminal precisa do OpenCV com janelas
+(`pip install opencv-python`), que conflita com o que o EasyOCR instala; prefira a janela.
 
 Descobrir qual índice é o microscópio:
 

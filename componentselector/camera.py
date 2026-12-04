@@ -42,7 +42,13 @@ class Camera:
             self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
         self.crop = crop
         self.status: tuple[str, int] | None = None   # última peça e espaço de destino
-        cv2.namedWindow(WINDOW, cv2.WINDOW_NORMAL)
+        try:
+            cv2.namedWindow(WINDOW, cv2.WINDOW_NORMAL)
+        except cv2.error as e:
+            self.cap.release()
+            raise RuntimeError(
+                "Este OpenCV não tem suporte a janelas (o EasyOCR instala a versão 'headless').\n"
+                "Use a interface gráfica, que não depende disso: rode só 'componentselector'.") from e
 
     def set_status(self, text: str, slot: int) -> None:
         self.status = (text, slot)

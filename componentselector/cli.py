@@ -365,7 +365,12 @@ def _scan_session(args, make_handler) -> int:
     files = list(getattr(args, "imagens", []) or [])
     if not files:
         from .camera import Camera
-        cam = Camera(args.camera, args.largura, args.altura, args.recorte)
+        try:
+            cam = Camera(args.camera, args.largura, args.altura, args.recorte)
+        except RuntimeError as e:
+            print(red(str(e)))
+            db.close()
+            return 2
         _pump = cam.pump
 
     print(bold("componentselector") + f" — dados em {data}")
@@ -575,46 +580,28 @@ def cmd_mover(args) -> int:
 
 
 def cmd_etiquetas(args) -> int:
-    import html
     import webbrowser
 
-    from .db import Database
-    from .organize import BIG_SLOTS
-    data = Path(args.dados)
-    db = Database(data / "inventario.db")
-    box = _ensure_box(db)
-    cards = []
-    for n in sorted(box):
-        s = box[n]
-        counts: dict[str, int] = {}
-        for it in db.items_in(n):
-            counts[it.part_number] = counts.get(it.part_number, 0) + it.quantity
-        top = sorted(counts.items(), key=lambda kv: -kv[1])[:8]
-        contents = ", ".join(f"{html.escape(pn)} ({q})" for pn, q in top) or "&nbsp;"
-        cls = "big" if n in BIG_SLOTS else "small"
-        cards.append(f'<div class="card {cls}"><div class="num">{n}</div>'
-                     f'<div class="label">{html.escape(s.label or "livre")}</div>'
-                     f'<div class="contents">{contents}</div></div>')
-    doc = f"""<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">
-<title>Etiquetas da caixa organizadora</title><style>
-body{{font-family:Arial,Helvetica,sans-serif;margin:10mm}}
-.grid{{display:flex;flex-wrap:wrap;gap:4mm}}
-.card{{border:1px dashed #555;padding:3mm;box-sizing:border-box;break-inside:avoid}}
-.big{{width:80mm;min-height:30mm}} .small{{width:55mm;min-height:22mm}}
-.num{{font-size:20pt;font-weight:bold;float:left;margin-right:3mm}}
-.label{{font-size:11pt;font-weight:bold}} .contents{{font-size:7pt;color:#333;margin-top:2mm;clear:both}}
-@media print{{.hint{{display:none}}}}
-</style></head><body><p class="hint">Imprima (Ctrl+P) e recorte nas linhas tracejadas.</p>
-<div class="grid">{''.join(cards)}</div></body></html>"""
-    out = data / "etiquetas.html"
-    out.write_text(doc, encoding="utf-8")
-    db.close()
+    from .service import Inventory
+    inv = Inventory(Path(args.dados))
+    out = inv.write_labels()
+    inv.close()
     print(green(f"Etiquetas salvas em {out}"))
     try:
         webbrowser.open(out.as_uri())
     except Exception:
         pass
     return 0
+
+
+def cmd_janela(args) -> int:
+    try:
+        from . import gui
+    except ImportError as e:
+        print(red(f"Não consegui abrir a interface gráfica: {e}"))
+        print("Instale o Pillow (pip install pillow). No Linux, também: sudo apt install python3-tk")
+        return 2
+    return gui.main(args)
 
 
 def cmd_buscar(args) -> int:
@@ -668,7 +655,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--version", action="version", version=__version__)
     p.add_argument("--dados", default=os.environ.get("COMPONENTSELECTOR_DADOS", str(DEFAULT_DATA)),
                    help=f"pasta do inventário, fotos e catálogo do usuário (padrão: {DEFAULT_DATA})")
-    sub = p.add_subparsers(dest="cmd", required=True)
+    sub = p.add_subparsers(dest="cmd")
 
     def ocr_opts(sp):
         sp.add_argument("--ocr", choices=["auto", "tesseract", "easyocr"], default="auto",
@@ -677,6 +664,11 @@ def build_parser() -> argparse.ArgumentParser:
                         help="usa só o centro da imagem (ex. 0.6 = 60%%); ignora o fundo")
         sp.add_argument("--rotacoes", default="0,180,90,270",
                         help="rotações testadas, em ordem (padrão: 0,180,90,270)")
+
+    sp = sub.add_parser("janela", help="interface gráfica (padrão quando nenhum comando é dado)")
+    sp.add_argument("--camera", type=int, default=None, help="padrão: a última usada")
+    ocr_opts(sp)
+    sp.set_defaults(func=cmd_janela)
 
     sp = sub.add_parser("cameras", help="lista as câmeras disponíveis")
     sp.set_defaults(func=cmd_cameras)
@@ -735,7 +727,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    argv = sys.argv[1:] if argv is None else argv
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.cmd is None:            # sem comando: abre a janela
+        args = parser.parse_args([*argv, "janela"])
     return args.func(args)
 
 

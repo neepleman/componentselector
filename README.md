@@ -1,0 +1,157 @@
+# componentselector
+
+Identifica componentes eletrônicos pelo microscópio USB e monta um inventário. Funciona **100% offline**
+(OpenCV + Tesseract), sem consumir API.
+
+> **Fase 1 (atual):** captura → leitura da marcação → confirmação → inventário.
+> Fase 3 (próxima): distribuir as peças nos 17 espaços da caixa e gerar as etiquetas.
+
+## Como funciona
+
+1. Você coloca o componente sob o microscópio e aperta **ESPAÇO** na janela da câmera.
+2. A imagem passa por limpeza (redução de ruído, contraste, binarização) e é lida pelo OCR em várias
+   rotações (0°, 180°, 90° e 270°). A leitura para cedo se achar um casamento forte.
+3. O texto lido é comparado com o **catálogo local** (~250 peças comuns) de forma tolerante a erros
+   típicos de OCR (`O/0`, `I/1`, `S/5`, `B/8`, `Z/2`), letras faltando e sufixos como `PBF` ou `CT`.
+4. Se a peça não está no catálogo, **regras de prefixo** dão um palpite (ex.: `IRL…` = MOSFET logic level,
+   `78xx` = regulador, `74HC…` = lógica).
+5. Você confirma no terminal (Enter), escolhe outro candidato ou digita o part number. Peças novas são
+   cadastradas no **catálogo do usuário** e reconhecidas nas próximas leituras.
+6. Cada leitura confirmada vai para um banco SQLite, junto com a foto.
+
+MOSFETs mostram se são **logic level** (`★ LOGIC LEVEL`), parciais (`◐`, ex. 2N7000: liga com 5 V e fica
+fraco com 3,3 V) ou não.
+
+## Instalação
+
+Requer Python 3.10 ou mais novo.
+
+### 1. Tesseract (o motor de OCR)
+
+- **Windows:** baixe o instalador em <https://github.com/UB-Mannheim/tesseract/wiki>. O programa procura
+  em `C:\Program Files\Tesseract-OCR`. Se instalar em outro lugar, defina a variável de ambiente
+  `TESSERACT_CMD` com o caminho do `tesseract.exe`.
+- **Linux:** `sudo apt install tesseract-ocr`
+- **macOS:** `brew install tesseract`
+
+### 2. O programa
+
+```bash
+git clone https://github.com/neepleman/componentselector.git
+```
+
+```bash
+cd componentselector
+```
+
+```bash
+python -m venv .venv
+```
+
+Ative o ambiente (Windows: `.venv\Scripts\activate`; Linux/macOS: `source .venv/bin/activate`) e instale:
+
+```bash
+pip install -e .
+```
+
+Opcional, para um OCR mais forte em marcação gravada a laser (instala o PyTorch, ~1 GB, e roda offline):
+
+```bash
+pip install -e ".[easyocr]"
+```
+
+## Uso
+
+Descobrir qual índice é o microscópio:
+
+```bash
+componentselector cameras
+```
+
+Escanear (janela da câmera + confirmação no terminal):
+
+```bash
+componentselector escanear --camera 1
+```
+
+Na janela: **ESPAÇO/ENTER** captura e **Q/ESC** sai. O número de *nitidez* no canto ajuda a focar:
+quanto maior, melhor.
+
+No terminal, depois de cada leitura:
+
+| Tecla | Ação |
+|---|---|
+| Enter | aceita o candidato [1] |
+| `2`, `3`… | escolhe outro candidato |
+| texto | digita o part number à mão |
+| `r` | captura de novo |
+| `p` | pula esta peça |
+| `d` | desfaz o último registro |
+| `s` | sai |
+
+Depois ele pergunta a **quantidade**. Para um saquinho de peças iguais, leia uma e informe o total.
+
+Procurar no inventário:
+
+```bash
+componentselector buscar --logic-level
+```
+
+```bash
+componentselector buscar 7805
+```
+
+```bash
+componentselector resumo
+```
+
+Testar o OCR em fotos salvas, sem gravar nada (útil para calibrar):
+
+```bash
+componentselector testar-ocr foto1.jpg foto2.jpg
+```
+
+### Opções úteis
+
+- `--recorte 0.6`: usa só os 60% centrais da imagem (ignora o fundo e a bancada). O retângulo amarelo na
+  janela mostra a área usada.
+- `--rotacoes 0,180`: se você sempre coloca a peça "deitada" do mesmo jeito, testa menos rotações e fica
+  mais rápido.
+- `--ocr easyocr`: usa o EasyOCR em vez do Tesseract.
+- `--largura 1920 --altura 1080`: pede uma resolução maior ao microscópio.
+- `--dados PASTA` (ou a variável `COMPONENTSELECTOR_DADOS`): onde ficam o inventário, as fotos e o catálogo
+  do usuário. O padrão é `~/componentselector_dados`.
+
+## Dicas para leituras melhores
+
+- **Luz oblíqua** (lanterna ou anel de LED inclinado) realça a marcação gravada a laser. Luz de cima
+  costuma "apagar" o texto.
+- Enquadre só a face com a marcação, com o texto o maior possível na tela.
+- Peças **SMD** (SOT-23 etc.) costumam ter só um código curto (ex. `A1`), não o part number. Nesse caso,
+  digite o part number à mão; ele entra no catálogo do usuário.
+- Se uma peça é lida errado com frequência, cadastre a leitura errada como *alias* em
+  `catalogo_usuario.json`.
+
+## Estrutura
+
+```
+componentselector/
+  catalog.py        catálogo, regras de prefixo e casamento aproximado
+  ocr.py            pré-processamento (OpenCV) e backends de OCR
+  identify.py       foto → candidatos ranqueados
+  camera.py         janela ao vivo do microscópio
+  db.py             inventário SQLite
+  cli.py            comandos
+  data/catalog.json catálogo embutido (categorias, regras e peças)
+tests/              testes (pytest), incluindo OCR em imagens sintéticas
+```
+
+Para rodar os testes:
+
+```bash
+pip install -e ".[dev]"
+```
+
+```bash
+pytest
+```

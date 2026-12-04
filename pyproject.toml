@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "componentselector"
+version = "0.1.0"
+description = "Identifica componentes pelo microscópio USB (OCR offline) e organiza a caixa organizadora."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "opencv-python>=4.8",
+    "numpy>=1.24",
+    "pytesseract>=0.3.10",
+    "rapidfuzz>=3.0",
+]
+
+[project.optional-dependencies]
+easyocr = ["easyocr>=1.7"]
+dev = ["pytest>=7"]
+
+[project.scripts]
+componentselector = "componentselector.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["componentselector*"]
+
+[tool.setuptools.package-data]
+"componentselector.data" = ["*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

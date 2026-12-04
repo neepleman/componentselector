@@ -27,6 +27,11 @@ CREATE TABLE IF NOT EXISTS items (
 );
 CREATE INDEX IF NOT EXISTS idx_items_pn  ON items(part_number);
 CREATE INDEX IF NOT EXISTS idx_items_cat ON items(category, subcategory);
+CREATE TABLE IF NOT EXISTS slots (
+    slot   INTEGER PRIMARY KEY,
+    label  TEXT NOT NULL DEFAULT '',
+    rules  TEXT NOT NULL DEFAULT '[]'   -- JSON: regras de organize.Rule
+);
 """
 
 
@@ -110,6 +115,72 @@ class Database:
         row = self.conn.execute("SELECT COALESCE(SUM(quantity),0), COUNT(DISTINCT part_number)"
                                 " FROM items").fetchone()
         return int(row[0]), int(row[1])
+
+
+    # ------------------------------------------------------------ caixa (fase 3)
+    def load_box(self):
+        from .organize import Rule, Slot, empty_box
+        box = empty_box()
+        rows = list(self.conn.execute("SELECT slot, label, rules FROM slots"))
+        for r in rows:
+            box[r["slot"]] = Slot(r["slot"], r["label"], [Rule.from_json(x) for x in json.loads(r["rules"])])
+        return box
+
+    def has_box(self) -> bool:
+        return self.conn.execute("SELECT COUNT(*) FROM slots").fetchone()[0] > 0
+
+    def save_box(self, box) -> None:
+        with self.conn:
+            self.conn.execute("DELETE FROM slots")
+            self.conn.executemany(
+                "INSERT INTO slots (slot, label, rules) VALUES (?,?,?)",
+                [(s.number, s.label, json.dumps([r.to_json() for r in s.rules], ensure_ascii=False))
+                 for s in box.values()])
+
+    def set_slot(self, item_id: int, slot: int | None) -> None:
+        self.conn.execute("UPDATE items SET slot=? WHERE id=?", (slot, item_id))
+        self.conn.commit()
+
+    def items_in(self, slot: int | None) -> list[Item]:
+        if slot is None:
+            rows = self.conn.execute("SELECT * FROM items WHERE slot IS NULL ORDER BY id")
+        else:
+            rows = self.conn.execute("SELECT * FROM items WHERE slot=? ORDER BY id", (slot,))
+        return [_item(r) for r in rows]
+
+    def all_items(self) -> list[Item]:
+        return [_item(r) for r in self.conn.execute("SELECT * FROM items ORDER BY id")]
+
+    def move(self, pn: str, source: int | None, dest: int | None, qty: int) -> int:
+        """Move até qty peças de um part number entre espaços; devolve quantas moveu."""
+        moved = 0
+        for it in self.items_in(source):
+            if it.part_number != pn or moved >= qty:
+                continue
+            take = min(it.quantity, qty - moved)
+            if take == it.quantity:
+                self.conn.execute("UPDATE items SET slot=? WHERE id=?", (dest, it.id))
+            else:
+                self.conn.execute("UPDATE items SET quantity=quantity-? WHERE id=?", (take, it.id))
+                self.conn.execute(
+                    "INSERT INTO items (part_number, category, subcategory, package, description,"
+                    " attributes, quantity, slot, source, ocr_text, image_path, created_at)"
+                    " SELECT part_number, category, subcategory, package, description, attributes,"
+                    " ?, ?, source, ocr_text, image_path, created_at FROM items WHERE id=?",
+                    (take, dest, it.id))
+            moved += take
+        self.conn.commit()
+        return moved
+
+    def move_all(self, source: int, dest: int, only=None) -> int:
+        """Move todas as peças de um espaço (opcionalmente só as que `only(item)` aceita)."""
+        n = 0
+        for it in self.items_in(source):
+            if only is None or only(it):
+                self.conn.execute("UPDATE items SET slot=? WHERE id=?", (dest, it.id))
+                n += it.quantity
+        self.conn.commit()
+        return n
 
 
 def _item(row: sqlite3.Row) -> Item:

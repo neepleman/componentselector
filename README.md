@@ -3,8 +3,7 @@
 Identifica componentes eletrônicos pelo microscópio USB e monta um inventário. Funciona **100% offline**
 (OpenCV + Tesseract), sem consumir API.
 
-> **Fase 1 (atual):** captura → leitura da marcação → confirmação → inventário.
-> Fase 3 (próxima): distribuir as peças nos 17 espaços da caixa e gerar as etiquetas.
+> Captura → leitura da marcação → confirmação → inventário → **em qual espaço da caixa a peça vai**.
 
 ## Como funciona
 
@@ -124,6 +123,41 @@ componentselector testar-ocr foto1.jpg foto2.jpg
 - `--largura 1920 --altura 1080`: pede uma resolução maior ao microscópio.
 - `--dados PASTA` (ou a variável `COMPONENTSELECTOR_DADOS`): onde ficam o inventário, as fotos e o catálogo
   do usuário. O padrão é `~/componentselector_dados`.
+
+## A caixa organizadora
+
+A caixa tem 17 espaços: **1 a 5 grandes** (cerca de 100 TO-220) e **6 a 17 pequenos** (cerca de 50 TO-220).
+O **17 é sempre "Diversos"**. A ocupação é medida em "TO-220 equivalentes", estimada pelo encapsulamento
+(um TO-92 vale cerca de 0,25, um DIP-8 cerca de 0,6, um TO-3 cerca de 4).
+
+- **Escaneando**, cada peça confirmada mostra `→ ESPAÇO N` no terminal e em letras grandes na janela da
+  câmera. Uma categoria nova abre o próximo espaço livre (os grandes primeiro).
+- **No fim da sessão**, o programa recalcula a melhor divisão: separa categorias grandes em
+  subcategorias e dá espaço próprio a um part number numeroso (ex. muitos 7805), tentando mexer o
+  mínimo no que já está guardado. Se você aceitar, ele diz o que fazer:
+  - `Releia o espaço X`: rode `componentselector reler X` e passe as peças daquele espaço pelo
+    microscópio; ele diz para onde cada uma vai (ou se fica).
+  - `Mova TUDO do espaço X para o Y`: não precisa reler.
+- As peças lidas **antes** de existir a caixa ficam na *pilha*. Para guardá-las:
+  `componentselector reler pilha`.
+
+```bash
+componentselector caixa
+```
+
+Mostra os 17 espaços, a ocupação de cada um e as pendências.
+
+```bash
+componentselector reorganizar
+```
+
+Recalcula a divisão a qualquer momento.
+
+```bash
+componentselector etiquetas
+```
+
+Gera e abre uma página com as etiquetas dos espaços para imprimir.
 
 ## Dicas para leituras melhores
 

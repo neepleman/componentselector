@@ -70,3 +70,19 @@ def test_db_roundtrip(tmp_path):
     assert db.totals() == (10, 3)
     last = db.last_item()
     assert db.delete_item(last.id) and db.totals() == (5, 2)
+
+
+def test_real_photo_dark_text_on_gray(backend):
+    """Foto real do microscópio: IRF3205 com texto escuro em corpo cinza e aba metálica clara."""
+    from pathlib import Path
+    img = cv2.imread(str(Path(__file__).parent / "fixtures" / "irf3205_real.jpg"))
+    res = identify(img, backend, Catalog.load())
+    assert res.best.pn == "IRF3205", (res.texts, [c.pn for c in res.candidates])
+
+
+def test_rule_guess_hidden_when_catalog_matches(backend):
+    rng = np.random.default_rng(1)
+    img = cv2.add(np.full((480, 640, 3), 50, np.uint8), rng.integers(0, 20, (480, 640, 3), dtype=np.uint8))
+    cv2.putText(img, "IRLB8721", (220, 230), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (110, 110, 110), 2, cv2.LINE_AA)
+    res = identify(img, backend, Catalog.load())
+    assert all(c.source == "catalogo" for c in res.candidates if c.pn.startswith("IRLB"))

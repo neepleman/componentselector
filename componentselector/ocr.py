@@ -113,11 +113,6 @@ def sharpness(img: np.ndarray) -> float:
     return float(cv2.Laplacian(gray, cv2.CV_64F).var())
 
 
-def _dark_text_on_light(binary: np.ndarray) -> np.ndarray:
-    # Corpo do componente é escuro e o texto claro; o OCR prefere texto escuro em fundo claro.
-    return 255 - binary if binary.mean() < 127 else binary
-
-
 def _despeckle(binary: np.ndarray) -> np.ndarray:
     """Remove manchas pequenas (textura do corpo, poeira) de uma imagem texto-escuro/fundo-claro."""
     ink = 255 - binary
@@ -143,15 +138,18 @@ def variants(img: np.ndarray) -> list[tuple[str, np.ndarray]]:
         gray = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
     clahe = cv2.createCLAHE(clipLimit=1.5, tileGridSize=(4, 4)).apply(gray)
     clahe = cv2.GaussianBlur(clahe, (5, 5), 0)
-    _, otsu = cv2.threshold(clahe, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
-    block = (max(clahe.shape) // 30) | 1
-    adaptive = cv2.adaptiveThreshold(clahe, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
-                                     cv2.THRESH_BINARY, block, -12)
-    return [
-        ("otsu", _despeckle(_dark_text_on_light(otsu))),          # bom contraste
-        ("adaptativo", _despeckle(_dark_text_on_light(adaptive))),  # iluminação desigual
-        ("contraste", clahe),                                     # o OCR binariza sozinho
-    ]
+    # Black-hat realça traços finos ESCUROS (texto escuro em corpo cinza, ex. IRF3205);
+    # top-hat realça traços finos CLAROS (texto claro em corpo preto, ex. CIs DIP).
+    # Ambos eliminam o fundo desigual: aba metálica brilhante, sombras, textura.
+    k = (max(gray.shape) // 34) | 1
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))
+    out = []
+    for name, op in (("texto-escuro", cv2.MORPH_BLACKHAT), ("texto-claro", cv2.MORPH_TOPHAT)):
+        hat = cv2.GaussianBlur(cv2.morphologyEx(gray, op, kernel), (5, 5), 0)
+        _, binary = cv2.threshold(hat, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+        out.append((name, _despeckle(255 - binary)))
+    out.append(("contraste", clahe))      # o OCR binariza sozinho
+    return out
 
 
 def read_all(img: np.ndarray, backend, rotations=(0, 180, 90, 270)) -> Iterator[tuple[str, str]]:

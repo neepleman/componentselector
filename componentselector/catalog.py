@@ -243,6 +243,11 @@ def tokens_from_text(text: str) -> list[str]:
     return [t for t in out if len(t) >= 3 and not (t in seen or seen.add(t))]
 
 
+def similar(a: str, b: str) -> float:
+    """Similaridade (0-100) entre dois part numbers, ignorando confusões de OCR."""
+    return _ratio(canonical(a), canonical(b))
+
+
 def describe_attrs(part: Part) -> str:
     a = part.attrs
     bits = []

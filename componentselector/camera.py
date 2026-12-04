@@ -77,12 +77,18 @@ class Camera:
         cv2.imshow(WINDOW, view)
         cv2.waitKey(1)
 
+    def pump(self) -> None:
+        """Processa eventos da janela (chamado enquanto o terminal espera uma resposta)."""
+        cv2.waitKey(1)
+
     def close(self) -> None:
         self.cap.release()
         cv2.destroyAllWindows()
 
 
 def _label(img: np.ndarray, text: str, line: int) -> None:
-    y = 28 + 28 * line
-    cv2.putText(img, text, (10, y), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 0), 4, cv2.LINE_AA)
-    cv2.putText(img, text, (10, y), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 1, cv2.LINE_AA)
+    font, scale = cv2.FONT_HERSHEY_SIMPLEX, 0.6
+    (tw, th), base = cv2.getTextSize(text, font, scale, 1)
+    y = 10 + (th + base + 10) * line
+    cv2.rectangle(img, (0, y), (tw + 20, y + th + base + 10), (0, 0, 0), -1)   # faixa preta
+    cv2.putText(img, text, (10, y + th + 5), font, scale, (0, 255, 0), 1, cv2.LINE_AA)

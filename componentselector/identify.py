@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from .catalog import Candidate, Catalog
+from .catalog import Candidate, Catalog, similar
 from .ocr import read_all
 
 STOP_SCORE = 97.0     # casamento tão bom que não vale testar outras rotações
@@ -56,4 +56,8 @@ def identify(img: np.ndarray, backend, catalog: Catalog, rotations=(0, 180, 90, 
     for c in merged.values():
         c.score = min(100.0, c.score + 2 * (c.hits - 1))
     ranked = sorted(merged.values(), key=lambda c: (-c.score, -len(c.pn)))
+    # palpite por prefixo que é só uma leitura torta de uma peça já reconhecida: descarta
+    strong = [c.pn for c in ranked if c.source == "catalogo" and c.score >= 90]
+    ranked = [c for c in ranked
+              if not (c.source == "regra" and any(similar(c.pn, pn) >= 80 for pn in strong))]
     return IdentifyResult(ranked[:MAX_CANDIDATES], texts, time.perf_counter() - t0, source_text)

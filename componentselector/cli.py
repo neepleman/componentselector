@@ -40,10 +40,37 @@ def ll_badge(value) -> str:
     return ""
 
 
+# Enquanto o terminal espera uma resposta, a janela da câmera precisa continuar recebendo
+# eventos; senão o Windows a marca como "Não está respondendo".
+_pump = None
+
+
+def _read_line(prompt: str) -> str:
+    if _pump is None:
+        return input(prompt)
+    import threading
+    box: dict = {}
+
+    def worker():
+        try:
+            box["line"] = input(prompt)
+        except BaseException as e:  # EOFError / KeyboardInterrupt
+            box["error"] = e
+
+    t = threading.Thread(target=worker, daemon=True)
+    t.start()
+    while t.is_alive():
+        _pump()
+        t.join(0.03)
+    if "error" in box:
+        raise box["error"]
+    return box["line"]
+
+
 def ask(prompt: str, default: str = "") -> str:
     suffix = f" [{default}]" if default else ""
     try:
-        ans = input(f"{prompt}{suffix}: ").strip()
+        ans = _read_line(f"{prompt}{suffix}: ").strip()
     except EOFError:
         raise KeyboardInterrupt
     return ans or default
@@ -175,6 +202,7 @@ def cmd_testar_ocr(args) -> int:
 
 
 def cmd_escanear(args) -> int:
+    global _pump
     import cv2
 
     from .identify import identify
@@ -188,6 +216,7 @@ def cmd_escanear(args) -> int:
     if not files:
         from .camera import Camera
         cam = Camera(args.camera, args.largura, args.altura, args.recorte)
+        _pump = cam.pump
 
     print(bold("componentselector") + f" — dados em {data}")
     print(dim("Coloque o componente sob o microscópio e aperte ESPAÇO na janela da câmera."))
@@ -265,6 +294,7 @@ def cmd_escanear(args) -> int:
     except KeyboardInterrupt:
         print()
     finally:
+        _pump = None
         if cam is not None:
             cam.close()
         db.close()

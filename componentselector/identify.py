@@ -41,11 +41,17 @@ def identify(img: np.ndarray, backend, catalog: Catalog, rotations=(0, 180, 90, 
     texts: list[tuple[str, str]] = []
     source_text: dict[str, str] = {}
     last_rot = None
-    for rot, name, text in read_all(img, backend, rotations):
-        if last_rot is not None and rot != last_rot and merged \
-                and max(c.score for c in merged.values()) >= GOOD_SCORE:
-            break
+    single = getattr(backend, "single_pass", False)
+    for rot, name, read in read_all(img, backend, rotations):
+        # Com candidato bom, não tenta mais nada (Tesseract: ao trocar de rotação; EasyOCR: a cada
+        # passada). No EasyOCR um palpite por prefixo também basta: é peça fora do catálogo
+        # lida com clareza, e insistir nas outras rotações só gastaria tempo.
+        if merged and (single or (last_rot is not None and rot != last_rot)):
+            best = max(merged.values(), key=lambda c: c.score)
+            if best.score >= GOOD_SCORE or (single and best.source == "regra"):
+                break
         last_rot = rot
+        text = read()
         texts.append((name, text))
         for cand in catalog.match_text(text):
             cur = merged.get(cand.pn)

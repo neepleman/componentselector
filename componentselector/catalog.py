@@ -206,6 +206,13 @@ class Catalog:
         t = clean(token)
         if len(t) < 4:
             return None
+        for t in dict.fromkeys((t, _fix_digits(t))):
+            cand = self._rule_for(t)
+            if cand is not None:
+                return cand
+        return None
+
+    def _rule_for(self, t: str) -> Candidate | None:
         for rule in self.rules:
             if rule.pattern.match(t):
                 part = Part(pn=t, category=rule.category, subcategory=rule.subcategory,
@@ -228,6 +235,18 @@ class Catalog:
                 if cand is not None and cand.pn not in found:
                     found[cand.pn] = cand
         return sorted(found.values(), key=lambda c: (-c.score, -len(c.pn)))
+
+
+_DIGIT_LOOKALIKE = {"O": "0", "Q": "0", "I": "1", "Z": "2"}
+
+
+def _fix_digits(t: str) -> str:
+    """Troca letra parecida com dígito quando está entre dois dígitos (IRF32O5 -> IRF3205)."""
+    chars = list(t)
+    for i in range(1, len(chars) - 1):
+        if chars[i] in _DIGIT_LOOKALIKE and chars[i - 1].isdigit() and chars[i + 1].isdigit():
+            chars[i] = _DIGIT_LOOKALIKE[chars[i]]
+    return "".join(chars)
 
 
 def tokens_from_text(text: str) -> list[str]:

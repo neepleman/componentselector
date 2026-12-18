@@ -98,3 +98,25 @@ def test_easyocr_real_photos():
     for name, pn in (("lm317_sem_prefixo_real.jpg", "LM317"), ("irf3205_real.jpg", "IRF3205")):
         res = identify(cv2.imread(str(fx / name)), be, Catalog.load())
         assert res.best.pn == pn, (name, res.texts)
+
+
+def test_easyocr_fast_paths():
+    """EasyOCR: uma passada para peça na posição normal; rotações só quando preciso;
+    peça fora do catálogo vira palpite por prefixo sem varrer todas as rotações."""
+    pytest.importorskip("easyocr")
+    from pathlib import Path
+    from componentselector.ocr import EasyOcrBackend
+    be = EasyOcrBackend()
+    img = cv2.imread(str(Path(__file__).parent / "fixtures" / "irf3205_real.jpg"))
+    cat = Catalog.load()
+
+    res = identify(img, be, cat)
+    assert res.best.pn == "IRF3205" and len(res.texts) == 1
+
+    res = identify(cv2.rotate(img, cv2.ROTATE_180), be, cat)
+    assert res.best.pn == "IRF3205" and len(res.texts) == 2
+
+    unknown = Catalog.load()
+    unknown._keys = [k for k in unknown._keys if not k[0].startswith(("IRF3", "IRF5"))]
+    res = identify(img, be, unknown)
+    assert res.best.source == "regra" and res.best.pn == "IRF3205" and len(res.texts) == 1

@@ -11,7 +11,7 @@ import os
 import shutil
 import sys
 from pathlib import Path
-from typing import Iterator
+from typing import Callable, Iterator
 
 import cv2
 import numpy as np
@@ -60,6 +60,8 @@ class TesseractBackend:
 
 class EasyOcrBackend:
     name = "easyocr"
+    # Detector próprio, tolera fundo e polaridade: uma passada na foto em cinza costuma bastar
+    single_pass = True
 
     def __init__(self, gpu: bool = False):
         try:
@@ -72,8 +74,7 @@ class EasyOcrBackend:
         self._reader = easyocr.Reader(["en"], gpu=gpu, verbose=False)
 
     def read(self, img: np.ndarray, sparse: bool = False) -> str:
-        lines = self._reader.readtext(img, detail=0, allowlist=ALLOWED_CHARS, paragraph=False)
-        return "\n".join(lines)
+        return "\n".join(self._reader.readtext(img, detail=0, allowlist=ALLOWED_CHARS, paragraph=False))
 
 
 def make_backend(name: str = "auto"):
@@ -186,15 +187,42 @@ def _char_height(binary: np.ndarray) -> float | None:
     return float(np.median(hs))
 
 
+FAST_SIZE = 640    # EasyOCR: maior lado da imagem. O detector custa proporcional aos pixels, e
+                   # em 640 px a marcação de TO-220/DIP no microscópio ainda é lida inteira.
+
+
+def fast_passes(img: np.ndarray, rotations=(0, 180, 90, 270)) -> Iterator[tuple[int, str, np.ndarray]]:
+    """Passadas do EasyOCR, da mais provável à mais trabalhosa (calculadas sob demanda).
+
+    O EasyOCR já lida com fundo e polaridade sozinho: a foto em cinza costuma bastar.
+    Só se ela não der resultado tenta as outras rotações e, por fim, o realce de texto escuro.
+    """
+    gray = img if img.ndim == 2 else cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    f = FAST_SIZE / max(gray.shape)
+    if abs(f - 1) > 0.05:
+        gray = cv2.resize(gray, None, fx=f, fy=f,
+                          interpolation=cv2.INTER_AREA if f < 1 else cv2.INTER_CUBIC)
+    for rot in rotations:
+        code = ROTATIONS[rot]
+        yield rot, f"cinza@{rot}°", gray if code is None else cv2.rotate(gray, code)
+    dark = dict(variants(gray))["texto-escuro"]
+    yield 0, "texto-escuro@0°", cv2.resize(dark, (gray.shape[1], gray.shape[0]), interpolation=cv2.INTER_AREA)
+
+
 # (variante, modo esparso?) na ordem em que são tentadas dentro de cada rotação
 PASSES = (("texto-escuro", False), ("texto-claro", False), ("contraste", True), ("texto-escuro", True))
 
 
-def read_all(img: np.ndarray, backend, rotations=(0, 180, 90, 270)) -> Iterator[tuple[int, str, str]]:
-    """Gera (rotação, nome_da_passada, texto) para cada rotação × pré-processamento.
+def read_all(img: np.ndarray, backend, rotations=(0, 180, 90, 270)) -> Iterator[tuple[int, str, Callable[[], str]]]:
+    """Gera (rotação, nome_da_passada, ler) para cada passada de OCR.
 
-    É um gerador para que quem chama possa parar cedo ao achar um casamento forte.
+    `ler()` só executa o OCR quando chamada: quem consome decide parar antes de pagar a próxima
+    leitura (o OCR é a parte cara; o pré-processamento é barato).
     """
+    if getattr(backend, "single_pass", False):
+        for rot, name, v in fast_passes(img, rotations):
+            yield rot, name, (lambda v=v: backend.read(v))
+        return
     base = dict(variants(img))
     for rot in rotations:
         code = ROTATIONS[rot]
@@ -202,4 +230,4 @@ def read_all(img: np.ndarray, backend, rotations=(0, 180, 90, 270)) -> Iterator[
             v = base[name]
             vr = v if code is None else cv2.rotate(v, code)
             label = f"{name}{'/esparso' if sparse else ''}@{rot}°"
-            yield rot, label, backend.read(vr, sparse=sparse)
+            yield rot, label, (lambda vr=vr, sparse=sparse: backend.read(vr, sparse=sparse))
